@@ -38,5 +38,6 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test:run
       - run: pnpm build
+      - run: pnpm test:package
       - if: runner.os == 'Linux'
         run: docker build -t skillroster:ci .

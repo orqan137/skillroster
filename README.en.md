@@ -139,7 +139,9 @@ See [Architecture](docs/ARCHITECTURE.en.md) for the system boundary and [Registr
 
 ## CLI
 
-The current release is a developer-oriented source distribution.
+The current release is a developer-oriented source distribution. Maintainers can also build an installable preview tarball with `pnpm pack:cli`. It contains the CLI, compiled dashboard, sample skills, and license notices. Install it in an empty directory with `npm install /path/to/skillroster-0.1.0.tgz`, then run `npx --no-install skillroster demo --no-open`. Node.js 22+ and Git are still required; the tarball installs its runtime dependencies from npm. No registry publication or standalone binary is implied.
+
+The tarball is written to `artifacts/packages/`. `pnpm verify` and CI install that exact artifact outside the monorepo and check the CLI, demo data, HTTP health, dashboard HTML, and a compiled JavaScript asset. Direct runtime dependency versions come from the source lockfile; transitive dependencies are resolved by the consumer's package manager.
 
 | Command | Purpose |
 |---|---|
