@@ -18,7 +18,9 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "biome lint apps packages scripts",
     "license:check": "node scripts/check-licenses.mjs",
-    "verify": "pnpm lint && pnpm license:check && pnpm typecheck && pnpm test:run && pnpm build"
+    "pack:cli": "pnpm build && node scripts/pack-cli.mjs",
+    "test:package": "node scripts/pack-cli.mjs --smoke",
+    "verify": "pnpm lint && pnpm license:check && pnpm typecheck && pnpm test:run && pnpm build && pnpm test:package"
   },
   "engines": {
     "node": ">=22"

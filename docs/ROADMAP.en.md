@@ -23,6 +23,7 @@ Released August 26, 2026.
 - Write `.skillroster/project.yaml` to a project's own Git repository
 - Edit existing reviews and project remote URLs
 - Bundle CLI workspace modules and smoke-test the compiled entry point
+- Build a local installable tarball containing the CLI, dashboard, examples, and license notices; test installation outside the source tree on three operating systems (part of #6; npm publication and standalone binaries remain planned)
 - Separate local reads from explicit remote pulls
 - Improve desktop, tablet, mobile, and keyboard-focus behavior
 - Add paired Korean and English setup, architecture, and format documentation
