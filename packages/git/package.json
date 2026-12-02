@@ -15,7 +15,7 @@
   "dependencies": {
     "@skillspace/core": "workspace:*",
     "@skillspace/schemas": "workspace:*",
-    "simple-git": "^4.0.1"
+    "simple-git": "^4.1.0"
   },
   "devDependencies": {
     "@types/node": "^24.19.0",
