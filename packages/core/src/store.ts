@@ -15,6 +15,7 @@ import {
 } from "@skillspace/schemas";
 import { parse, stringify } from "yaml";
 import { assertSlug, createEventId } from "./ids.js";
+import { replaceSkillDirectories } from "./skill-directories.js";
 import { parseSkillDirectory, validateSkillPackage } from "./skill.js";
 
 const DATA_DIRECTORIES = [
@@ -245,28 +246,19 @@ export async function publishSkill(
   const metadataPath = join(target, "skill.yaml");
   const contents = serializeYaml(metadataPath, document);
   const releaseTarget = within(root, "releases", owner, parsed.name, input.version);
-  const releaseExists = await readdir(releaseTarget).then(
-    () => true,
-    () => false,
-  );
-  if (releaseExists) {
-    throw new Error(`Skill release already exists: ${owner}/${parsed.name}@${input.version}`);
-  }
-  await rm(target, { recursive: true, force: true });
-  await mkdir(target, { recursive: true });
-  await mkdir(releaseTarget, { recursive: true });
-  await copyFile(join(input.sourceDirectory, "SKILL.md"), join(target, "SKILL.md"));
-  await copyFile(join(input.sourceDirectory, "SKILL.md"), join(releaseTarget, "SKILL.md"));
-  if (attachments.length) {
-    await mkdir(join(target, "attachments"), { recursive: true });
-    await mkdir(join(releaseTarget, "attachments"), { recursive: true });
-    for (const attachment of attachments) {
-      await copyFile(attachment.source, join(target, "attachments", attachment.fileName));
-      await copyFile(attachment.source, join(releaseTarget, "attachments", attachment.fileName));
+  await replaceSkillDirectories(async (stage) => {
+    const release = await stage(releaseTarget, `Skill release already exists: ${owner}/${parsed.name}@${input.version}`);
+    const current = await stage(target);
+    await copyFile(join(input.sourceDirectory, "SKILL.md"), join(release, "SKILL.md"));
+    if (attachments.length) {
+      await mkdir(join(release, "attachments"));
+      for (const attachment of attachments) {
+        await copyFile(attachment.source, join(release, "attachments", attachment.fileName));
+      }
     }
-  }
-
-  await writeFile(metadataPath, contents, "utf8");
+    await cp(release, current, { recursive: true });
+    await writeFile(join(current, "skill.yaml"), contents, "utf8");
+  });
   return document;
 }
 
@@ -627,24 +619,24 @@ export async function installProjectSkills(
   }
 
   const installations: ProjectSkillInstallation[] = [];
-  for (const installTarget of targets) {
-    const info = PROJECT_SKILL_TARGET_INFO[installTarget];
-    const directory = within(projectRoot, ...info.segments);
-    const installed: InstalledProjectSkill[] = [];
-    for (const [name, { source, skill, version }] of plan) {
-      const target = within(directory, name);
-      await rm(target, { recursive: true, force: true });
-      await mkdir(target, { recursive: true });
-      await cp(source, target, { recursive: true });
-      installed.push({ name, skill, version });
+  await replaceSkillDirectories(async (stage) => {
+    for (const installTarget of targets) {
+      const info = PROJECT_SKILL_TARGET_INFO[installTarget];
+      const directory = within(projectRoot, ...info.segments);
+      const installed: InstalledProjectSkill[] = [];
+      for (const [name, { source, skill, version }] of plan) {
+        const target = await stage(within(directory, name));
+        await cp(source, target, { recursive: true });
+        installed.push({ name, skill, version });
+      }
+      installations.push({
+        target: installTarget,
+        label: info.label,
+        relativePath: info.relativePath,
+        directory,
+        skills: installed,
+      });
     }
-    installations.push({
-      target: installTarget,
-      label: info.label,
-      relativePath: info.relativePath,
-      directory,
-      skills: installed,
-    });
-  }
+  });
   return installations;
 }
