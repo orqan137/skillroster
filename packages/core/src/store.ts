@@ -39,14 +39,19 @@ function within(root: string, ...segments: string[]): string {
   return result;
 }
 
-async function writeYaml(path: string, document: unknown): Promise<void> {
+function serializeYaml(path: string, document: unknown): string {
   try {
     validateDocument(document);
   } catch (error) {
     throw registryDataError(path, error, "저장할 문서가 SkillRoster 형식과 맞지 않습니다");
   }
+  return stringify(document, { lineWidth: 100 });
+}
+
+async function writeYaml(path: string, document: unknown): Promise<void> {
+  const contents = serializeYaml(path, document);
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, stringify(document, { lineWidth: 100 }), "utf8");
+  await writeFile(path, contents, "utf8");
 }
 
 export class RegistryDataError extends Error {
@@ -222,6 +227,23 @@ export async function publishSkill(
   }
 
   const target = within(root, "skills", owner, parsed.name);
+  const document: SkillDocument = {
+    apiVersion: API_VERSION,
+    kind: "Skill",
+    metadata: { name: parsed.name },
+    spec: {
+      owner,
+      version: input.version,
+      description: parsed.description,
+      visibility: input.visibility ?? "team",
+      tags: [...new Set((input.tags ?? []).map((tag) => assertSlug(tag, "tag")))].sort(),
+      compatibility: parsed.compatibility,
+      ...(references.length ? { references } : {}),
+      publishedAt: (input.now ?? new Date()).toISOString(),
+    },
+  };
+  const metadataPath = join(target, "skill.yaml");
+  const contents = serializeYaml(metadataPath, document);
   const releaseTarget = within(root, "releases", owner, parsed.name, input.version);
   const releaseExists = await readdir(releaseTarget).then(
     () => true,
@@ -244,22 +266,7 @@ export async function publishSkill(
     }
   }
 
-  const document: SkillDocument = {
-    apiVersion: API_VERSION,
-    kind: "Skill",
-    metadata: { name: parsed.name },
-    spec: {
-      owner,
-      version: input.version,
-      description: parsed.description,
-      visibility: input.visibility ?? "team",
-      tags: [...new Set((input.tags ?? []).map((tag) => assertSlug(tag, "tag")))].sort(),
-      compatibility: parsed.compatibility,
-      ...(references.length ? { references } : {}),
-      publishedAt: (input.now ?? new Date()).toISOString(),
-    },
-  };
-  await writeYaml(join(target, "skill.yaml"), document);
+  await writeFile(metadataPath, contents, "utf8");
   return document;
 }
 
@@ -602,22 +609,34 @@ export async function installProjectSkills(
   const skillset = await readYaml<SkillSetDocument>(
     within(registryRoot, "projects", project, "skillset.yaml"),
   );
+  // All agents install by name alone. Check every release and destination
+  // before replacing any of the project's existing skill directories.
+  const plan = new Map<string, { source: string; skill: string; version: string }>();
+  for (const { skill, version } of skillset.spec.skills) {
+    const [owner, name, extra] = skill.split("/");
+    if (!owner || !name || extra) throw new Error(`Invalid skill reference: ${skill}`);
+    assertSlug(owner, "skill owner");
+    assertSlug(name, "skill name");
+    const previous = plan.get(name);
+    if (previous) {
+      throw new Error(`Conflicting install name "${name}": ${previous.skill}@${previous.version} and ${skill}@${version}`);
+    }
+    const source = within(registryRoot, "releases", owner, name, version);
+    await validateSkillPackage(source);
+    plan.set(name, { source, skill, version });
+  }
+
   const installations: ProjectSkillInstallation[] = [];
   for (const installTarget of targets) {
     const info = PROJECT_SKILL_TARGET_INFO[installTarget];
     const directory = within(projectRoot, ...info.segments);
     const installed: InstalledProjectSkill[] = [];
-    for (const reference of skillset.spec.skills) {
-      const [owner, name, extra] = reference.skill.split("/");
-      if (!owner || !name || extra) throw new Error(`Invalid skill reference: ${reference.skill}`);
-      assertSlug(owner, "skill owner");
-      assertSlug(name, "skill name");
-      const source = within(registryRoot, "releases", owner, name, reference.version);
+    for (const [name, { source, skill, version }] of plan) {
       const target = within(directory, name);
       await rm(target, { recursive: true, force: true });
       await mkdir(target, { recursive: true });
       await cp(source, target, { recursive: true });
-      installed.push({ name, skill: reference.skill, version: reference.version });
+      installed.push({ name, skill, version });
     }
     installations.push({
       target: installTarget,

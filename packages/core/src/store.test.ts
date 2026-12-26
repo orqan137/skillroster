@@ -33,6 +33,50 @@ async function fixture(): Promise<{ root: string; skill: string }> {
 }
 
 describe("team store", () => {
+  it("keeps the published skill intact when the next release fails validation", async () => {
+    const { root, skill } = await fixture();
+    const input = { sourceDirectory: skill, owner: "hong", version: "1.0.0" };
+    await publishSkill(root, input);
+    const current = join(root, "skills", "hong", "spring-review", "skill.yaml");
+    const original = await readFile(current, "utf8");
+    const next = { ...input, version: "1.1.0" };
+
+    await expect(publishSkill(root, { ...next, references: [{ location: "  " }] }))
+      .rejects.toMatchObject({ code: "REGISTRY_DATA_INVALID" });
+
+    expect(await readFile(current, "utf8")).toBe(original);
+    await expect(access(join(root, "releases", "hong", "spring-review", next.version))).rejects.toThrow();
+    await expect(publishSkill(root, next)).resolves.toMatchObject({ spec: { version: next.version } });
+  });
+
+  it.each(["missing release", "conflicting names"])(
+    "checks the entire loadout before replacing any local skills (%s)",
+    async (problem) => {
+      const { root, skill } = await fixture();
+      await createProject(root, {
+        name: "web", displayName: "Web", tags: [], verificationCommands: [], createdBy: "hong",
+      });
+      const input = { sourceDirectory: skill, owner: "hong", version: "1.0.0" };
+      await publishSkill(root, input);
+      await addProjectSkill(root, "web", "hong/spring-review", input.version);
+      if (problem === "conflicting names") {
+        await publishSkill(root, { ...input, owner: "kim" });
+        await addProjectSkill(root, "web", "kim/spring-review", input.version);
+      } else {
+        await addProjectSkill(root, "web", "kim/other", input.version);
+      }
+
+      const local = join(root, "local");
+      const existing = join(local, ".agents", "skills", "spring-review");
+      await mkdir(existing, { recursive: true });
+      await writeFile(join(existing, "SKILL.md"), "Local version");
+
+      await expect(installProjectSkills(root, "web", local, ["codex", "opencode"])).rejects.toThrow();
+      expect(await readFile(join(existing, "SKILL.md"), "utf8")).toBe("Local version");
+      await expect(access(join(local, ".opencode"))).rejects.toThrow();
+    },
+  );
+
   it("creates, publishes, reviews, recommends, and persists evidence", async () => {
     const { root, skill } = await fixture();
     const now = new Date("2026-08-25T00:00:00.000Z");
