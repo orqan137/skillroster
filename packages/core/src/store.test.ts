@@ -12,6 +12,7 @@ import {
   initializeTeamStore,
   installProjectSkills,
   loadTeamSnapshot,
+  previewProjectSkills,
   publishSkill,
   removeProjectSkill,
   updateMember,
@@ -71,6 +72,7 @@ describe("team store", () => {
       await mkdir(existing, { recursive: true });
       await writeFile(join(existing, "SKILL.md"), "Local version");
 
+      await expect(previewProjectSkills(root, "web", local, ["codex", "opencode"])).rejects.toThrow();
       await expect(installProjectSkills(root, "web", local, ["codex", "opencode"])).rejects.toThrow();
       expect(await readFile(join(existing, "SKILL.md"), "utf8")).toBe("Local version");
       await expect(access(join(local, ".opencode"))).rejects.toThrow();

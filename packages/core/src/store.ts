@@ -16,6 +16,7 @@ import {
 import { parse, stringify } from "yaml";
 import { assertSlug, createEventId } from "./ids.js";
 import { replaceSkillDirectories } from "./skill-directories.js";
+import { previewSkillFiles, type SkillFileChange } from "./skill-preview.js";
 import { parseSkillDirectory, validateSkillPackage } from "./skill.js";
 
 const DATA_DIRECTORIES = [
@@ -590,12 +591,12 @@ export function normalizeProjectSkillInstallTargets(
   return normalized as ProjectSkillInstallTarget[];
 }
 
-export async function installProjectSkills(
+async function planProjectSkills(
   registryRoot: string,
   project: string,
   projectRoot: string,
   requestedTargets?: readonly string[],
-): Promise<ProjectSkillInstallation[]> {
+) {
   assertSlug(project, "project");
   const targets = normalizeProjectSkillInstallTargets(requestedTargets);
   const skillset = await readYaml<SkillSetDocument>(
@@ -618,24 +619,55 @@ export async function installProjectSkills(
     plan.set(name, { source, skill, version });
   }
 
-  const installations: ProjectSkillInstallation[] = [];
+  const installations: ProjectSkillInstallation[] = targets.map((target) => {
+    const info = PROJECT_SKILL_TARGET_INFO[target];
+    return {
+      target,
+      label: info.label,
+      relativePath: info.relativePath,
+      directory: within(projectRoot, ...info.segments),
+      skills: Array.from(plan, ([name, { skill, version }]) => ({ name, skill, version })),
+    };
+  });
+  return { installations, plan };
+}
+
+export interface ProjectSkillPreview extends Omit<ProjectSkillInstallation, "skills"> {
+  skills: Array<InstalledProjectSkill & { changes: SkillFileChange[] }>;
+}
+
+export async function previewProjectSkills(
+  registryRoot: string,
+  project: string,
+  projectRoot: string,
+  requestedTargets?: readonly string[],
+): Promise<ProjectSkillPreview[]> {
+  const { installations, plan } = await planProjectSkills(registryRoot, project, projectRoot, requestedTargets);
+  const previews: ProjectSkillPreview[] = [];
+  for (const installation of installations) {
+    const skills: ProjectSkillPreview["skills"] = [];
+    for (const [name, { source, skill, version }] of plan) {
+      const changes = await previewSkillFiles(source, within(installation.directory, name));
+      skills.push({ name, skill, version, changes });
+    }
+    previews.push({ ...installation, skills });
+  }
+  return previews;
+}
+
+export async function installProjectSkills(
+  registryRoot: string,
+  project: string,
+  projectRoot: string,
+  requestedTargets?: readonly string[],
+): Promise<ProjectSkillInstallation[]> {
+  const { installations, plan } = await planProjectSkills(registryRoot, project, projectRoot, requestedTargets);
   await replaceSkillDirectories(async (stage) => {
-    for (const installTarget of targets) {
-      const info = PROJECT_SKILL_TARGET_INFO[installTarget];
-      const directory = within(projectRoot, ...info.segments);
-      const installed: InstalledProjectSkill[] = [];
-      for (const [name, { source, skill, version }] of plan) {
+    for (const { directory } of installations) {
+      for (const [name, { source }] of plan) {
         const target = await stage(within(directory, name));
         await cp(source, target, { recursive: true });
-        installed.push({ name, skill, version });
       }
-      installations.push({
-        target: installTarget,
-        label: info.label,
-        relativePath: info.relativePath,
-        directory,
-        skills: installed,
-      });
     }
   });
   return installations;

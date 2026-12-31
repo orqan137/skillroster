@@ -6,6 +6,7 @@ import {
   createProject,
   detectProjectTechnology,
   installProjectSkills,
+  previewProjectSkills,
   publishSkill,
   rankSkills,
   recommendSkills,
@@ -256,10 +257,32 @@ program
   .option("--directory <path>", "code project directory", process.cwd())
   .option("--team <slug>", "team override")
   .option("-t, --target <target...>", "install target: opencode, codex, or claude", ["opencode"])
+  .option("--dry-run", "preview skill file changes from the local registry without pulling or writing")
   .action(async (options) => {
     const projectRoot = resolve(options.directory);
     const localProject = await readLocalProjectConfig(projectRoot);
     const { repository } = await activeRepository(options.team);
+    if (options.dryRun) {
+      const previews = await previewProjectSkills(
+        repository.directory,
+        localProject.metadata.name,
+        projectRoot,
+        options.target,
+      );
+      console.log("Dry run using the local registry. A normal sync pulls remote updates first.");
+      for (const preview of previews) {
+        console.log(`${preview.label} (${preview.relativePath})`);
+        if (!preview.skills.length) console.log("  No pinned skills.");
+        for (const skill of preview.skills) {
+          console.log(`  ${skill.skill}@${skill.version}`);
+          if (!skill.changes.length) console.log("    No file changes.");
+          for (const change of skill.changes) {
+            console.log(`    ${change.kind} ${JSON.stringify(`${skill.name}/${change.path}`)}`);
+          }
+        }
+      }
+      return;
+    }
     await repository.sync();
     const installations = await installProjectSkills(
       repository.directory,

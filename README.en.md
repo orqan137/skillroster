@@ -161,6 +161,18 @@ The tarball is written to `artifacts/packages/`. `pnpm verify` and CI install th
 pnpm skillroster <command> --help
 ```
 
+### Preview a sync
+
+From a registered project, compare the pinned releases with the files on each agent before replacing local edits.
+
+```bash
+skillroster sync --dry-run --target opencode codex claude
+```
+
+The preview lists added, changed, and removed files for each pinned skill. Changes include file permissions and binary content. Check removed files carefully, since a sync replaces each pinned directory in full. Unrelated skills stay in place.
+
+The preview reads the local team checkout without pulling, staging files, writing a manifest, or installing plugins or Git hooks. A normal `sync` pulls remote updates first, which can change the result. Back up edits you want to keep and run `skillroster sync --target codex` to install only for Codex.
+
 ## Security boundary
 
 - The dashboard is an unauthenticated local client and binds to `127.0.0.1` by default.
