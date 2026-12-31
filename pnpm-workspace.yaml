@@ -5,3 +5,7 @@ packages:
 allowBuilds:
   esbuild: true
   sharp: true
+
+# tsup 8 pins esbuild below its patched release. Keep this scoped to the current bundler.
+overrides:
+  "tsup@8.5.1>esbuild": "0.28.2"
